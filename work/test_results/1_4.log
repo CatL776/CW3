@@ -1,0 +1,25 @@
+Building configurations...
+Running action 'gmake'...
+Done (147ms).
+==== Building x-glad (debug_x64) ====
+==== Building x-glfw-wayland (debug_x64) ====
+==== Building x-glfw (debug_x64) ====
+==== Building x-glaze (debug_x64) ====
+==== Building x-stb (debug_x64) ====
+==== Building x-rapidobj (debug_x64) ====
+==== Building vmlib (debug_x64) ====
+==== Building cw3-shaders (debug_x64) ====
+==== Building support (debug_x64) ====
+==== Building cw3 (debug_x64) ====
+PASS 1/5: OBJ map_Kd path and UV data loaded
+Loaded diffuse texture: assets/cw3/quad.png (412x412)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+PASS 2/5: diffuse map is visible without lighting; background remains uncovered
+PASS 3/5: rendered texture landmarks match upright UV orientation (29 samples)
+Loaded diffuse texture: assets/cw3/L4343A-4k.jpeg (4096x4096)
+Loaded mesh: 1860872 vertices, 982693 triangles, 1 material parts
+Loaded diffuse texture: assets/cw3/rgb1.png (1x1)
+Loaded mesh: 36380 vertices, 62683 triangles, 9 material parts
+PASS 4/5: default terrain orthophoto renders from its OBJ material
+PASS 5/5: textured shader and OpenGL resource cleanup produced no errors
+ALL 1.4 CHECKS PASSED

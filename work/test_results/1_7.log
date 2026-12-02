@@ -1,0 +1,32 @@
+Building configurations...
+Running action 'gmake'...
+Done (181ms).
+==== Building x-glad (debug_x64) ====
+==== Building x-glfw-wayland (debug_x64) ====
+==== Building x-glfw (debug_x64) ====
+==== Building x-glaze (debug_x64) ====
+==== Building x-stb (debug_x64) ====
+==== Building x-rapidobj (debug_x64) ====
+==== Building vmlib (debug_x64) ====
+==== Building cw3-shaders (debug_x64) ====
+==== Building support (debug_x64) ====
+==== Building cw3 (debug_x64) ====
+PASS 1/6: local-light test material and texture loaded
+Loaded diffuse texture: /tmp/cw3-check-1-7/solid.ppm (1x1)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+PASS 2/6: no defined local lights add no direct illumination
+Loaded diffuse texture: /tmp/cw3-check-1-7/solid.ppm (1x1)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+PASS 3/6: point-light diffuse and specular match inverse-square calculation
+Loaded diffuse texture: /tmp/cw3-check-1-7/solid.ppm (1x1)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+PASS 4/6: doubling distance reduces point-light radiance by four
+Loaded diffuse texture: /tmp/cw3-check-1-7/solid.ppm (1x1)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+PASS 5/6: zero point-light color contributes no illumination
+Loaded diffuse texture: /tmp/cw3-check-1-7/solid.ppm (1x1)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+Loaded diffuse texture: /tmp/cw3-check-1-7/solid.ppm (1x1)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+PASS 6/6: first six point lights contribute; additional lights are ignored
+ALL 1.7 CHECKS PASSED

@@ -1,0 +1,35 @@
+Building configurations...
+Running action 'gmake'...
+Done (151ms).
+==== Building x-glad (debug_x64) ====
+==== Building x-glfw-wayland (debug_x64) ====
+==== Building x-glfw (debug_x64) ====
+==== Building x-glaze (debug_x64) ====
+==== Building x-stb (debug_x64) ====
+==== Building x-rapidobj (debug_x64) ====
+==== Building vmlib (debug_x64) ====
+==== Building support (debug_x64) ====
+==== Building cw3-shaders (debug_x64) ====
+==== Building cw3 (debug_x64) ====
+PASS 1/5: MTL Ka, Kd, Ks, Ns and map_Kd are loaded
+Loaded diffuse texture: /tmp/cw3-check-1-5-material/solid.ppm (1x1)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+Loaded diffuse texture: assets/cw3/rgb1.png (1x1)
+Loaded mesh: 36380 vertices, 62683 triangles, 9 material parts
+PASS 2/5: ambient, textured diffuse and shared-color Blinn-Phong specular match formula
+Loaded diffuse texture: /tmp/cw3-check-1-5-material/solid.ppm (1x1)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+Loaded diffuse texture: assets/cw3/rgb1.png (1x1)
+Loaded mesh: 36380 vertices, 62683 triangles, 9 material parts
+PASS 3/5: zero sunColor disables both direct diffuse and specular light
+Loaded diffuse texture: /tmp/cw3-check-1-5-material/solid.ppm (1x1)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+Loaded diffuse texture: assets/cw3/rgb1.png (1x1)
+Loaded mesh: 36380 vertices, 62683 triangles, 9 material parts
+PASS 4/5: oblique light uses N dot L diffuse and normalized half-vector specular
+Loaded diffuse texture: /tmp/cw3-check-1-5-material/solid.ppm (1x1)
+Loaded mesh: 4 vertices, 2 triangles, 1 material parts
+Loaded diffuse texture: assets/cw3/rgb1.png (1x1)
+Loaded mesh: 36380 vertices, 62683 triangles, 9 material parts
+PASS 5/5: directional light is normalized before use
+ALL 1.5 CHECKS PASSED

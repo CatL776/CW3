@@ -1,0 +1,9 @@
+PASS 1/8: rotation directions
+PASS 2/8: rotation identities and arbitrary angles
+PASS 3/8: translation of points and directions
+PASS 4/8: non-uniform, negative and zero scaling
+PASS 5/8: composition and imported matrix operations
+PASS 6/8: perspective clipping, vertical FOV and aspect ratio
+PASS 7/8: 4x4 to 3x3 extraction
+PASS 8/8: imported vector operations
+ALL 1.1 CHECKS PASSED
