@@ -18,6 +18,8 @@ uniform vec3 uPointLightPosition[6];
 uniform vec3 uPointLightColor[6];
 layout(location = 0) out vec4 oColor;
 
+const float kPi = 3.14159265358979323846;
+
 void main()
 {
 	const vec3 texel = uHasTexture ? texture(uDiffuseTexture, vTexCoord).rgb : vec3(1.0);
@@ -25,6 +27,11 @@ void main()
 	const vec3 light = normalize(uSunDirection);
 	const vec3 view = normalize(uCameraPosition - vWorldPosition);
 	const float nDotL = max(dot(normal, light), 0.0);
+
+	//Correction Blinn–Phong
+	//Diffuse reflection is divided by π, specular reflection is multiplied by (Ns+8)/(8π), and both terms share the incident cosine factor
+
+	const float specularNormalization = (uMaterialShininess + 8.0) / (8.0 * kPi);
 	vec3 color = uSceneAmbient * uMaterialAmbient * texel;
 	if( nDotL > 0.0 )
 	{
@@ -34,9 +41,10 @@ void main()
 		float specular = 0.0;
 		if( halfLengthSquared > 0.0 )
 			specular = pow(max(dot(normal, halfVector * inversesqrt(halfLengthSquared)), 0.0), uMaterialShininess);
-		const vec3 diffuse = uMaterialDiffuse * texel * nDotL;
-		color += uSunColor * (diffuse + uMaterialSpecular * specular);
+		const vec3 diffuse = uMaterialDiffuse * texel / kPi;
+		color += uSunColor * nDotL * (diffuse + uMaterialSpecular * specularNormalization * specular);
 	}
+	
 	//For a point light source, both diffuse and specular reflections share the same light color, and the intensity attenuates according to the square of the distance to the fragment
 	for( int i = 0; i < uPointLightCount; ++i )
 	{
@@ -53,8 +61,8 @@ void main()
 				float pointSpecular = 0.0;
 				if( halfLengthSquared > 0.0 )
 					pointSpecular = pow(max(dot(normal, halfVector * inversesqrt(halfLengthSquared)), 0.0), uMaterialShininess);
-				const vec3 pointDiffuse = uMaterialDiffuse * texel * pointNdotL;
-				color += uPointLightColor[i] * (pointDiffuse + uMaterialSpecular * pointSpecular) / distanceSquared;
+				const vec3 pointDiffuse = uMaterialDiffuse * texel / kPi;
+				color += uPointLightColor[i] * pointNdotL * (pointDiffuse + uMaterialSpecular * specularNormalization * pointSpecular) / distanceSquared;
 			}
 		}
 	}
