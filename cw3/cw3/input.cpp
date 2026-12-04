@@ -40,12 +40,6 @@ void update_from_input( InputState& aState, Camera& aCam, float aDeltaT )
 
 bool process_key( InputState& aState, int aKey, int aAct, GLFWwindow* aWindow )
 {
-	// 2.3：P 按下时切换暂停，忽略按住按键产生的重复事件。
-	if( GLFW_KEY_P == aKey && GLFW_PRESS == aAct )
-	{
-		aState.dayNightPaused = !aState.dayNightPaused;
-		return true;
-	}
 	// Space toggles camera
 	if( GLFW_KEY_SPACE == aKey && GLFW_PRESS == aAct )
 	{

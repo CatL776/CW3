@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "mesh.hpp"
-#include "environment.hpp"
 #include "runconfig.hpp"
 
 class Camera;
@@ -64,37 +63,37 @@ class GpuMesh final
 		std::vector<GpuMeshPart> mParts;
 };
 
-struct LightingUniforms
-{
-	GLint worldToClip, world, normalMatrix, diffuseTexture, hasTexture, cameraPosition;
-	GLint sceneAmbient, sunDirection, sunColor, materialAmbient, materialDiffuse, materialSpecular, materialShininess;
-	GLint pointLightCount, pointLightPosition, pointLightColor;
-	GLint nightWeight = -1;
-};
-
 class BasicRenderer final
 {
 	public:
 		explicit BasicRenderer( RuntimeConfig const& );
-		void update( float aSeconds, bool aPaused );
 		void draw( Camera const& ) const;
-		double hour() const noexcept { return mClock.hour(); }
 
 	private:
-		LightingUniforms uniforms_( GLuint aProgram, bool aReflective ) const;
-		void upload_scene_( GLuint, LightingUniforms const& ) const;
-		void draw_mesh_( GpuMesh const&, Mat44f const&, Mat33f const&, Mat44f const&, Vec3f ) const;
+		void draw_mesh_( GpuMesh const&, Mat44f const&, Mat33f const&, Camera const& ) const;
+		void set_material_( GpuMeshPart const& ) const;
 
 		RuntimeConfig mConfig;
 		ShaderProgram mProgram;
 		GpuMesh mBaseScene;
 		std::vector<std::unique_ptr<GpuMesh>> mExtraObjects;
 		std::vector<RenderInstance> mInstances;
-		std::unique_ptr<Environment> mEnvironment;
-		std::unique_ptr<ShaderProgram> mReflectProgram;
-		LightingUniforms mDefaultUniforms{};
-		LightingUniforms mReflectUniforms{};
-		DayNightClock mClock;
+		GLint mWorldToClip = -1;
+		GLint mWorld = -1;
+		GLint mNormalMatrix = -1;
+		GLint mDiffuseTexture = -1;
+		GLint mHasTexture = -1;
+		GLint mCameraPosition = -1;
+		GLint mSceneAmbient = -1;
+		GLint mSunDirection = -1;
+		GLint mSunColor = -1;
+		GLint mMaterialAmbient = -1;
+		GLint mMaterialDiffuse = -1;
+		GLint mMaterialSpecular = -1;
+		GLint mMaterialShininess = -1;
+		GLint mPointLightCount = -1;
+		GLint mPointLightPosition = -1;
+		GLint mPointLightColor = -1;
 };
 
 #endif

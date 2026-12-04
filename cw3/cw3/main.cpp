@@ -220,8 +220,7 @@ int main( int aArgc, char* aArgv[] ) try
 		
 		update_from_input( istate, camera, dt );
 		
-		// 2.3：每帧推进昼夜时间；相机更新与暂停状态独立。
-		renderer.update( dt, istate.dayNightPaused );
+		//TODO: update state
 
 		// Draw scene
 		OGL_CHECKPOINT_DEBUG();

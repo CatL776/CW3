@@ -20,7 +20,6 @@ struct MeshMaterial
 	Vec3f diffuse{1.f, 1.f, 1.f};
 	Vec3f specular{0.f, 0.f, 0.f};
 	float shininess = 1.f;
-	int illum = 2;
 };
 
 struct MeshPart

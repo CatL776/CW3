@@ -166,136 +166,96 @@ BasicRenderer::BasicRenderer( RuntimeConfig const& aConfig )
 		mInstances.push_back(RenderInstance{instance.extraObjectIndex, model, mat44_to_mat33(normal44)});
 	}
 
-	if( mConfig.features.skybox || mConfig.features.reflections || mConfig.features.dayNightCycle )
-		mEnvironment = std::make_unique<Environment>(mConfig);
-	mDefaultUniforms = uniforms_(mProgram.programId(), false);
-	if( mConfig.features.reflections )
-	{
-		mReflectProgram = std::make_unique<ShaderProgram>(std::vector<ShaderProgram::ShaderSource>{
-			{GL_VERTEX_SHADER, "assets/shaders/reflect.vert"}, {GL_FRAGMENT_SHADER, "assets/shaders/reflect.frag"}});
-		mReflectUniforms = uniforms_(mReflectProgram->programId(), true);
-	}
-	upload_scene_(mProgram.programId(), mDefaultUniforms);
-	if( mReflectProgram ) upload_scene_(mReflectProgram->programId(), mReflectUniforms);
-	OGL_CHECKPOINT_ALWAYS();
-}
-
-LightingUniforms BasicRenderer::uniforms_( GLuint aProgram, bool aReflective ) const
-{
 	auto uniform = [&]( char const* name )
 	{
-		GLint const location = glGetUniformLocation(aProgram, name);
-		if( location < 0 ) throw Error("Shader requires active uniform '{}'", name);
+		GLint const location = glGetUniformLocation(mProgram.programId(), name);
+		if( location < 0 ) throw Error("Default shader requires active uniform '{}'", name);
 		return location;
 	};
-	LightingUniforms u{
-		uniform("uWorldToClip"), uniform("uWorld"), uniform("uNormalMatrix"),
-		uniform("uDiffuseTexture"), uniform("uHasTexture"), uniform("uCameraPosition"),
-		uniform("uSceneAmbient"), uniform("uSunDirection"), uniform("uSunColor"),
-		uniform("uMaterialAmbient"), uniform("uMaterialDiffuse"), uniform("uMaterialSpecular"), uniform("uMaterialShininess"),
-		uniform("uPointLightCount"), uniform("uPointLightPosition[0]"), uniform("uPointLightColor[0]")
-	};
-	if( aReflective )
-	{
-		u.nightWeight = uniform("uNightWeight");
-		glUseProgram(aProgram);
-		glUniform1i(uniform("uDaybox"), 1);
-		glUniform1i(uniform("uNightbox"), 2);
-		glUseProgram(0);
-	}
-	return u;
-}
+	mWorldToClip = uniform("uWorldToClip");
+	mWorld = uniform("uWorld");
+	mNormalMatrix = uniform("uNormalMatrix");
+	mDiffuseTexture = uniform("uDiffuseTexture");
+	mHasTexture = uniform("uHasTexture");
+	mCameraPosition = uniform("uCameraPosition");
+	mSceneAmbient = uniform("uSceneAmbient");
+	mSunDirection = uniform("uSunDirection");
+	mSunColor = uniform("uSunColor");
+	mMaterialAmbient = uniform("uMaterialAmbient");
+	mMaterialDiffuse = uniform("uMaterialDiffuse");
+	mMaterialSpecular = uniform("uMaterialSpecular");
+	mMaterialShininess = uniform("uMaterialShininess");
+	mPointLightCount = uniform("uPointLightCount");
+	mPointLightPosition = uniform("uPointLightPosition[0]");
+	mPointLightColor = uniform("uPointLightColor[0]");
 
-void BasicRenderer::upload_scene_( GLuint aProgram, LightingUniforms const& u ) const
-{
-	std::array<Vec3f, 6> positions{}, colors{};
-	GLsizei const count = static_cast<GLsizei>(std::min<std::size_t>(mConfig.scene.lights.size(), positions.size()));
-	for( GLsizei i = 0; i < count; ++i )
+	//Only the first six point light sources permitted by the specification are uploaded; any additional definitions will not be included in the rendering
+	std::array<Vec3f, 6> pointPositions{};
+	std::array<Vec3f, 6> pointColors{};
+	GLsizei const pointCount = static_cast<GLsizei>(std::min<std::size_t>(mConfig.scene.lights.size(), pointPositions.size()));
+	for( GLsizei i = 0; i < pointCount; ++i )
 	{
 		auto const& light = mConfig.scene.lights[std::size_t(i)];
 		for( std::size_t axis = 0; axis < 3; ++axis )
 			if( !std::isfinite(light.position[axis]) || !std::isfinite(light.color[axis]) )
 				throw Error("Point light {} has a non-finite position or color", i);
-		positions[std::size_t(i)] = light.position;
-		colors[std::size_t(i)] = light.color;
+		pointPositions[std::size_t(i)] = light.position;
+		pointColors[std::size_t(i)] = light.color;
 	}
 	float const sunLength = length(mConfig.scene.sunDirection);
-	if( !std::isfinite(sunLength) || sunLength <= 0.f ) throw Error("Scene sunDirection must be finite and non-zero");
-	Vec3f const direction = mConfig.features.dayNightCycle ? mClock.sun_direction(mConfig.scene.sunDirection) : mConfig.scene.sunDirection/sunLength;
-	float const intensity = mConfig.features.dayNightCycle ? mClock.sunlight() : 1.f;
-	Vec3f const color = mConfig.scene.sunColor * intensity;
-	glUseProgram(aProgram);
-	glUniform1i(u.diffuseTexture, 0);
-	glUniform3f(u.sceneAmbient, mConfig.scene.sceneAmbient.x, mConfig.scene.sceneAmbient.y, mConfig.scene.sceneAmbient.z);
-	glUniform3f(u.sunDirection, direction.x, direction.y, direction.z);
-	glUniform3f(u.sunColor, color.x, color.y, color.z);
-	glUniform1i(u.pointLightCount, count);
-	if( count > 0 )
+	if( !std::isfinite(sunLength) || sunLength <= 0.f )
+		throw Error("Scene sunDirection must be finite and non-zero");
+	Vec3f const sunDirection = mConfig.scene.sunDirection / sunLength;
+	glUseProgram(mProgram.programId());
+	glUniform1i(mDiffuseTexture, 0);
+	glUniform3f(mSceneAmbient, mConfig.scene.sceneAmbient.x, mConfig.scene.sceneAmbient.y, mConfig.scene.sceneAmbient.z);
+	glUniform3f(mSunDirection, sunDirection.x, sunDirection.y, sunDirection.z);
+	glUniform3f(mSunColor, mConfig.scene.sunColor.x, mConfig.scene.sunColor.y, mConfig.scene.sunColor.z);
+	glUniform1i(mPointLightCount, pointCount);
+	if( pointCount > 0 )
 	{
-		glUniform3fv(u.pointLightPosition, count, positions[0].data());
-		glUniform3fv(u.pointLightColor, count, colors[0].data());
+		glUniform3fv(mPointLightPosition, pointCount, pointPositions[0].data());
+		glUniform3fv(mPointLightColor, pointCount, pointColors[0].data());
 	}
-	if( u.nightWeight >= 0 ) glUniform1f(u.nightWeight, mConfig.features.dayNightCycle ? DayNightClock::night_weight(mClock.hour()) : 0.f);
 	glUseProgram(0);
+	OGL_CHECKPOINT_ALWAYS();
 }
 
-void BasicRenderer::update( float aSeconds, bool aPaused )
+void BasicRenderer::set_material_( GpuMeshPart const& aPart ) const
 {
-	if( !mConfig.features.dayNightCycle || aPaused ) return;
-	mClock.advance(aSeconds, false);
-	// 2.3：逐帧只更新太阳和混合系数，静态材质、环境光及点光源无需重复上传。
-	Vec3f const direction = mClock.sun_direction(mConfig.scene.sunDirection);
-	Vec3f const color = mConfig.scene.sunColor * mClock.sunlight();
-	float const weight = DayNightClock::night_weight(mClock.hour());
-	auto upload = [&]( GLuint program, LightingUniforms const& u )
-	{
-		glUseProgram(program);
-		glUniform3f(u.sunDirection, direction.x, direction.y, direction.z);
-		glUniform3f(u.sunColor, color.x, color.y, color.z);
-		if( u.nightWeight >= 0 ) glUniform1f(u.nightWeight, weight);
-	};
-	upload(mProgram.programId(), mDefaultUniforms);
-	if( mReflectProgram ) upload(mReflectProgram->programId(), mReflectUniforms);
-	glUseProgram(0);
+	auto const& material = aPart.material;
+	glUniform3f(mMaterialAmbient, material.ambient.x, material.ambient.y, material.ambient.z);
+	glUniform3f(mMaterialDiffuse, material.diffuse.x, material.diffuse.y, material.diffuse.z);
+	glUniform3f(mMaterialSpecular, material.specular.x, material.specular.y, material.specular.z);
+	glUniform1f(mMaterialShininess, material.shininess);
+	glUniform1i(mHasTexture, aPart.texture && aPart.texture->loaded() ? GL_TRUE : GL_FALSE);
+	if( aPart.texture ) aPart.texture->bind(0);
 }
 
-void BasicRenderer::draw_mesh_( GpuMesh const& aMesh, Mat44f const& aModel, Mat33f const& aNormal,
-	Mat44f const& aViewProjection, Vec3f aCameraPosition ) const
+void BasicRenderer::draw_mesh_( GpuMesh const& aMesh, Mat44f const& aModel, Mat33f const& aNormal, Camera const& aCamera ) const
 {
-	Mat44f const worldToClip = aViewProjection * aModel;
+	Mat44f const worldToClip = aCamera.projection() * aCamera.world_to_camera() * aModel;
+	Mat44f const cameraToWorld = invert(aCamera.world_to_camera());
+	Vec4f const cameraOrigin = cameraToWorld * Vec4f{0.f, 0.f, 0.f, 1.f};
+	glUniformMatrix4fv(mWorldToClip, 1, GL_TRUE, worldToClip.data());
+	glUniformMatrix4fv(mWorld, 1, GL_TRUE, aModel.data());
+	glUniformMatrix3fv(mNormalMatrix, 1, GL_TRUE, aNormal.data());
+	glUniform3f(mCameraPosition, cameraOrigin.x, cameraOrigin.y, cameraOrigin.z);
 	for( auto const& part : aMesh.parts() )
 	{
-		// 2.2：功能开关与 illum=8 同时满足时，才选择反射着色器。
-		bool const reflective = mReflectProgram && part.material.illum == 8;
-		GLuint const program = reflective ? mReflectProgram->programId() : mProgram.programId();
-		auto const& u = reflective ? mReflectUniforms : mDefaultUniforms;
-		glUseProgram(program);
-		glUniformMatrix4fv(u.worldToClip, 1, GL_TRUE, worldToClip.data());
-		glUniformMatrix4fv(u.world, 1, GL_TRUE, aModel.data());
-		glUniformMatrix3fv(u.normalMatrix, 1, GL_TRUE, aNormal.data());
-		glUniform3f(u.cameraPosition, aCameraPosition.x, aCameraPosition.y, aCameraPosition.z);
-		auto const& material = part.material;
-		glUniform3f(u.materialAmbient, material.ambient.x, material.ambient.y, material.ambient.z);
-		glUniform3f(u.materialDiffuse, material.diffuse.x, material.diffuse.y, material.diffuse.z);
-		glUniform3f(u.materialSpecular, material.specular.x, material.specular.y, material.specular.z);
-		glUniform1f(u.materialShininess, material.shininess);
-		glUniform1i(u.hasTexture, part.texture && part.texture->loaded() ? GL_TRUE : GL_FALSE);
-		if( part.texture ) part.texture->bind(0);
+		set_material_(part);
 		aMesh.drawPart(part);
 	}
 }
 
 void BasicRenderer::draw( Camera const& aCamera ) const
 {
-	if( mEnvironment ) mEnvironment->bind();
-	Mat44f const view = aCamera.world_to_camera();
-	Mat44f const viewProjection = aCamera.projection() * view;
-	Vec4f const origin = invert(view) * Vec4f{0.f, 0.f, 0.f, 1.f};
-	Vec3f const cameraPosition{origin.x, origin.y, origin.z};
-	draw_mesh_(mBaseScene, make_identity<Mat44f>(), make_identity<Mat33f>(), viewProjection, cameraPosition);
+	glUseProgram(mProgram.programId());
+	//Use unit model matrices for the base terrain, and instance transformations from the configuration for additional objects
+	Mat44f const identity = make_identity<Mat44f>();
+	Mat33f const identityNormal = make_identity<Mat33f>();
+	draw_mesh_(mBaseScene, identity, identityNormal, aCamera);
 	for( auto const& instance : mInstances )
-		draw_mesh_(*mExtraObjects[instance.extraObjectIndex], instance.model, instance.normal, viewProjection, cameraPosition);
-	if( mEnvironment && mConfig.features.skybox )
-		mEnvironment->draw_sky(aCamera, mConfig.features.dayNightCycle ? DayNightClock::night_weight(mClock.hour()) : 0.f);
+		draw_mesh_(*mExtraObjects[instance.extraObjectIndex], instance.model, instance.normal, aCamera);
 	glUseProgram(0);
 }
