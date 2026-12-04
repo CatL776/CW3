@@ -29,9 +29,9 @@ void main()
 	const float nDotL = max(dot(normal, light), 0.0);
 
 	//Correction Blinn–Phong
-	//Diffuse reflection is divided by π, specular reflection is multiplied by (Ns+2)/(2π), and both terms share the incident cosine factor
+	//The model's specular coefficient is (Ns+2)/8, and the specular component is no longer multiplied by N*l
 
-	const float specularNormalization = (uMaterialShininess + 2.0) / (2.0 * kPi);
+	const float specularNormalization = (uMaterialShininess + 2.0) / 8.0;
 	vec3 color = uSceneAmbient * uMaterialAmbient * texel;
 	if( nDotL > 0.0 )
 	{
@@ -41,8 +41,8 @@ void main()
 		float specular = 0.0;
 		if( halfLengthSquared > 0.0 )
 			specular = pow(max(dot(normal, halfVector * inversesqrt(halfLengthSquared)), 0.0), uMaterialShininess);
-		const vec3 diffuse = uMaterialDiffuse * texel / kPi;
-		color += uSunColor * nDotL * (diffuse + uMaterialSpecular * specularNormalization * specular);
+		const vec3 diffuse = uMaterialDiffuse * texel * nDotL / kPi;
+		color += uSunColor * (diffuse + uMaterialSpecular * specularNormalization * specular);
 	}
 	
 	//For a point light source, both diffuse and specular reflections share the same light color, and the intensity attenuates according to the square of the distance to the fragment
@@ -61,8 +61,8 @@ void main()
 				float pointSpecular = 0.0;
 				if( halfLengthSquared > 0.0 )
 					pointSpecular = pow(max(dot(normal, halfVector * inversesqrt(halfLengthSquared)), 0.0), uMaterialShininess);
-				const vec3 pointDiffuse = uMaterialDiffuse * texel / kPi;
-				color += uPointLightColor[i] * pointNdotL * (pointDiffuse + uMaterialSpecular * specularNormalization * pointSpecular) / distanceSquared;
+				const vec3 pointDiffuse = uMaterialDiffuse * texel * pointNdotL / kPi;
+				color += uPointLightColor[i] * (pointDiffuse + uMaterialSpecular * specularNormalization * pointSpecular) / distanceSquared;
 			}
 		}
 	}

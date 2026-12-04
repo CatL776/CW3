@@ -41,7 +41,10 @@ GpuMesh::GpuMesh( MeshData const& aMesh )
 		{
 			if( part.indices.empty() || part.indices.size() > std::size_t(std::numeric_limits<GLsizei>::max()) )
 				throw Error("Invalid material-part index count");
-			GpuMeshPart gpuPart;
+			
+			//Delegate management of the index buffer to a member container. This ensures that 'release()' can fully reclaim the resource even if a texture loading error occurs.
+			mParts.emplace_back();
+			auto& gpuPart = mParts.back();
 			gpuPart.indexCount = static_cast<GLsizei>(part.indices.size());
 			gpuPart.material = part.material;
 			gpuPart.diffuseTexturePath = part.diffuseTexturePath;
@@ -60,7 +63,6 @@ GpuMesh::GpuMesh( MeshData const& aMesh )
 					textureCache.emplace(part.diffuseTexturePath, gpuPart.texture);
 				}
 			}
-			mParts.emplace_back(std::move(gpuPart));
 		}
 		glBindVertexArray(0);
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -203,9 +205,12 @@ BasicRenderer::BasicRenderer( RuntimeConfig const& aConfig )
 		pointColors[std::size_t(i)] = light.color;
 	}
 	float const sunLength = length(mConfig.scene.sunDirection);
-	if( !std::isfinite(sunLength) || sunLength <= 0.f )
-		throw Error("Scene sunDirection must be finite and non-zero");
-	Vec3f const sunDirection = mConfig.scene.sunDirection / sunLength;
+	bool const sunDisabled = dot(mConfig.scene.sunColor, mConfig.scene.sunColor) == 0.f;
+	if( !std::isfinite(sunLength) || (sunLength <= 0.f && !sunDisabled) )
+		throw Error("Scene sunDirection must be finite and non-zero when sunlight is enabled");
+
+	//When the sun's color value is zero, the zero direction is permitted
+	Vec3f const sunDirection = sunLength > 0.f ? mConfig.scene.sunDirection / sunLength : Vec3f{0.f, 1.f, 0.f};
 	glUseProgram(mProgram.programId());
 	glUniform1i(mDiffuseTexture, 0);
 	glUniform3f(mSceneAmbient, mConfig.scene.sceneAmbient.x, mConfig.scene.sceneAmbient.y, mConfig.scene.sceneAmbient.z);
