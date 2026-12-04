@@ -50,7 +50,8 @@ void main()
 	{
 		const vec3 toLight = uPointLightPosition[i] - vWorldPosition;
 		const float distanceSquared = dot(toLight, toLight);
-		if( distanceSquared > 1e-8 )
+		//Only a distance of zero is excluded. For any positive distance, the intensity follows an inverse-square decay; therefore, light sources at close range cannot simply be ignored
+		if( distanceSquared > 0.0 )
 		{
 			const vec3 pointDirection = toLight * inversesqrt(distanceSquared);
 			const float pointNdotL = max(dot(normal, pointDirection), 0.0);

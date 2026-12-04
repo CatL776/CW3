@@ -148,6 +148,11 @@ int main( int aArgc, char* aArgv[] ) try
 	//Enable depth testing to prevent distant triangles, drawn later, from obscuring nearer surfaces
 	glEnable( GL_DEPTH_TEST );
 
+	//Remove the triangle on the back
+	glEnable( GL_CULL_FACE );
+	glCullFace( GL_BACK );
+	glFrontFace( GL_CCW );
+
 	OGL_CHECKPOINT_ALWAYS();
 
 	glViewport( 0, 0, iwidth, iheight );
