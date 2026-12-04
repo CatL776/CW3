@@ -29,9 +29,9 @@ void main()
 	const float nDotL = max(dot(normal, light), 0.0);
 
 	//Correction Blinn–Phong
-	//Diffuse reflection is divided by π, specular reflection is multiplied by (Ns+8)/(8π), and both terms share the incident cosine factor
+	//Diffuse reflection is divided by π, specular reflection is multiplied by (Ns+2)/(2π), and both terms share the incident cosine factor
 
-	const float specularNormalization = (uMaterialShininess + 8.0) / (8.0 * kPi);
+	const float specularNormalization = (uMaterialShininess + 2.0) / (2.0 * kPi);
 	vec3 color = uSceneAmbient * uMaterialAmbient * texel;
 	if( nDotL > 0.0 )
 	{
