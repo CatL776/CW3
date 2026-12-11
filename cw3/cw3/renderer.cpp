@@ -16,6 +16,9 @@
 #include <vmlib/transform3d.hpp>
 
 #include "camera.hpp"
+#include "custom_model.hpp"
+#include <filesystem>
+#include <numbers>
 
 GpuMesh::GpuMesh( MeshData const& aMesh )
 {
@@ -41,7 +44,7 @@ GpuMesh::GpuMesh( MeshData const& aMesh )
 		{
 			if( part.indices.empty() || part.indices.size() > std::size_t(std::numeric_limits<GLsizei>::max()) )
 				throw Error("Invalid material-part index count");
-			
+
 			//Delegate management of the index buffer to a member container. This ensures that 'release()' can fully reclaim the resource even if a texture loading error occurs.
 			mParts.emplace_back();
 			auto& gpuPart = mParts.back();
@@ -168,99 +171,244 @@ BasicRenderer::BasicRenderer( RuntimeConfig const& aConfig )
 		mInstances.push_back(RenderInstance{instance.extraObjectIndex, model, mat44_to_mat33(normal44)});
 	}
 
+	if( mConfig.features.skybox || mConfig.features.reflections || mConfig.features.dayNightCycle || mConfig.features.waterReflections )
+		mEnvironment = std::make_unique<Environment>(mConfig);
+	mDefaultUniforms = uniforms_(mProgram.programId(), false);
+	if( mConfig.features.reflections )
+	{
+		mReflectProgram = std::make_unique<ShaderProgram>(std::vector<ShaderProgram::ShaderSource>{
+			{GL_VERTEX_SHADER, "assets/shaders/reflect.vert"}, {GL_FRAGMENT_SHADER, "assets/shaders/reflect.frag"}});
+		mReflectUniforms = uniforms_(mReflectProgram->programId(), true);
+	}
+
+    if( mConfig.features.customModel )
+    {
+        mHut=std::make_unique<GpuMesh>(hut::create());
+        auto const& p=mConfig.scene.customModel;
+        mHutModel=make_translation(p.position)*make_rotation_x(p.rotationX)*make_rotation_y(p.rotationY)*make_rotation_z(p.rotationZ);
+        mHutNormal=mat44_to_mat33(transpose(invert(mHutModel)));
+    }
+    auto program=[](char const* vert,char const* frag)
+    {
+        return std::make_unique<ShaderProgram>(std::vector<ShaderProgram::ShaderSource>{
+            {GL_VERTEX_SHADER,vert},{GL_FRAGMENT_SHADER,frag}});
+    };
+    if( mConfig.features.dynamicReflections && !mInstances.empty() )
+    {
+        mDynamicCubemap=std::make_unique<DynamicCubemap>();
+        mCaptureProgram=program("assets/shaders/drawCubemap.vert","assets/shaders/drawCubemap.frag");
+        mCaptureUniforms=uniforms_(mCaptureProgram->programId(),false);
+        mDynamicProgram=program("assets/shaders/dynamicReflect.vert","assets/shaders/dynamicReflect.frag");
+        mDynamicUniforms=uniforms_(mDynamicProgram->programId(),false);
+        glUseProgram(mDynamicProgram->programId());
+        glUniform1i(glGetUniformLocation(mDynamicProgram->programId(),"uDynamicbox"),3);
+        glUseProgram(0);
+    }
+
+    //Sea surface recognition parameters apply only to the specified terrain. Test planes and additional models will not be treated as water surfaces
+    if( mConfig.features.waterReflections && std::filesystem::path(mConfig.scene.baseSceneOBJ).filename()=="parlahti.obj" )
+    {
+        mWaterProgram=program("assets/shaders/water.vert","assets/shaders/water.frag");
+        mWaterUniforms=uniforms_(mWaterProgram->programId(),true);
+
+        //The uniform location for the wave-time parameter is queried only once, avoiding redundant lookups in every frame
+        mWaveTimeLocation=glGetUniformLocation(mWaterProgram->programId(),"uWaveTime");
+        if( mWaveTimeLocation<0 ) throw Error("Water shader requires uWaveTime");
+    }
+	upload_scene_(mProgram.programId(), mDefaultUniforms);
+	if( mReflectProgram ) upload_scene_(mReflectProgram->programId(), mReflectUniforms);
+    if( mCaptureProgram ) upload_scene_(mCaptureProgram->programId(),mCaptureUniforms);
+    if( mDynamicProgram ) upload_scene_(mDynamicProgram->programId(),mDynamicUniforms);
+    if( mWaterProgram ) upload_scene_(mWaterProgram->programId(),mWaterUniforms);
+	OGL_CHECKPOINT_ALWAYS();
+}
+
+LightingUniforms BasicRenderer::uniforms_( GLuint aProgram, bool aReflective ) const
+{
 	auto uniform = [&]( char const* name )
 	{
-		GLint const location = glGetUniformLocation(mProgram.programId(), name);
-		if( location < 0 ) throw Error("Default shader requires active uniform '{}'", name);
+		GLint const location = glGetUniformLocation(aProgram, name);
+		if( location < 0 ) throw Error("Shader requires active uniform '{}'", name);
 		return location;
 	};
-	mWorldToClip = uniform("uWorldToClip");
-	mWorld = uniform("uWorld");
-	mNormalMatrix = uniform("uNormalMatrix");
-	mDiffuseTexture = uniform("uDiffuseTexture");
-	mHasTexture = uniform("uHasTexture");
-	mCameraPosition = uniform("uCameraPosition");
-	mSceneAmbient = uniform("uSceneAmbient");
-	mSunDirection = uniform("uSunDirection");
-	mSunColor = uniform("uSunColor");
-	mMaterialAmbient = uniform("uMaterialAmbient");
-	mMaterialDiffuse = uniform("uMaterialDiffuse");
-	mMaterialSpecular = uniform("uMaterialSpecular");
-	mMaterialShininess = uniform("uMaterialShininess");
-	mPointLightCount = uniform("uPointLightCount");
-	mPointLightPosition = uniform("uPointLightPosition[0]");
-	mPointLightColor = uniform("uPointLightColor[0]");
+	LightingUniforms u{
+		uniform("uWorldToClip"), uniform("uWorld"), uniform("uNormalMatrix"),
+		uniform("uDiffuseTexture"), uniform("uHasTexture"), uniform("uCameraPosition"),
+		uniform("uSceneAmbient"), uniform("uSunDirection"), uniform("uSunColor"),
+		uniform("uMaterialAmbient"), uniform("uMaterialDiffuse"), uniform("uMaterialSpecular"), uniform("uMaterialShininess"),
+		uniform("uPointLightCount"), uniform("uPointLightPosition[0]"), uniform("uPointLightColor[0]")
+	};
+	if( aReflective )
+	{
+		u.nightWeight = uniform("uNightWeight");
+		glUseProgram(aProgram);
+		glUniform1i(uniform("uDaybox"), 1);
+		glUniform1i(uniform("uNightbox"), 2);
+		glUseProgram(0);
+	}
+	return u;
+}
 
-	//Only the first six point light sources permitted by the specification are uploaded; any additional definitions will not be included in the rendering
-	std::array<Vec3f, 6> pointPositions{};
-	std::array<Vec3f, 6> pointColors{};
-	GLsizei const pointCount = static_cast<GLsizei>(std::min<std::size_t>(mConfig.scene.lights.size(), pointPositions.size()));
-	for( GLsizei i = 0; i < pointCount; ++i )
+void BasicRenderer::upload_scene_( GLuint aProgram, LightingUniforms const& u ) const
+{
+    //Only the first six point light sources permitted by the specification are uploaded; any additional definitions will not be included in the rendering
+	std::array<Vec3f, 6> positions{}, colors{};
+	GLsizei const count = static_cast<GLsizei>(std::min<std::size_t>(mConfig.scene.lights.size(), positions.size()));
+	for( GLsizei i = 0; i < count; ++i )
 	{
 		auto const& light = mConfig.scene.lights[std::size_t(i)];
 		for( std::size_t axis = 0; axis < 3; ++axis )
 			if( !std::isfinite(light.position[axis]) || !std::isfinite(light.color[axis]) )
 				throw Error("Point light {} has a non-finite position or color", i);
-		pointPositions[std::size_t(i)] = light.position;
-		pointColors[std::size_t(i)] = light.color;
+		positions[std::size_t(i)] = light.position;
+		colors[std::size_t(i)] = light.color;
 	}
 	float const sunLength = length(mConfig.scene.sunDirection);
+    //When the sun's color value is zero, the zero direction is permitted
 	bool const sunDisabled = dot(mConfig.scene.sunColor, mConfig.scene.sunColor) == 0.f;
-	if( !std::isfinite(sunLength) || (sunLength <= 0.f && !sunDisabled) )
-		throw Error("Scene sunDirection must be finite and non-zero when sunlight is enabled");
+    if( !std::isfinite(sunLength) || (sunLength <= 0.f && !sunDisabled) )
+        throw Error("Scene sunDirection must be finite and non-zero when sunlight is enabled");
 
-	//When the sun's color value is zero, the zero direction is permitted
-	Vec3f const sunDirection = sunLength > 0.f ? mConfig.scene.sunDirection / sunLength : Vec3f{0.f, 1.f, 0.f};
-	glUseProgram(mProgram.programId());
-	glUniform1i(mDiffuseTexture, 0);
-	glUniform3f(mSceneAmbient, mConfig.scene.sceneAmbient.x, mConfig.scene.sceneAmbient.y, mConfig.scene.sceneAmbient.z);
-	glUniform3f(mSunDirection, sunDirection.x, sunDirection.y, sunDirection.z);
-	glUniform3f(mSunColor, mConfig.scene.sunColor.x, mConfig.scene.sunColor.y, mConfig.scene.sunColor.z);
-	glUniform1i(mPointLightCount, pointCount);
-	if( pointCount > 0 )
+    //Retains the zero-sun-direction handling established in version 1.0, maintaining compatibility for scenes that rely solely on ambient and point-source lighting
+    Vec3f const reference = sunLength > 0.f ? mConfig.scene.sunDirection/sunLength : Vec3f{0.f,1.f,0.f};
+	Vec3f const direction = mConfig.features.dayNightCycle ? mClock.sun_direction(reference) : reference;
+	float const intensity = mConfig.features.dayNightCycle ? mClock.sunlight() : 1.f;
+	Vec3f const color = mConfig.scene.sunColor * intensity;
+	glUseProgram(aProgram);
+	glUniform1i(u.diffuseTexture, 0);
+	glUniform3f(u.sceneAmbient, mConfig.scene.sceneAmbient.x, mConfig.scene.sceneAmbient.y, mConfig.scene.sceneAmbient.z);
+	glUniform3f(u.sunDirection, direction.x, direction.y, direction.z);
+	glUniform3f(u.sunColor, color.x, color.y, color.z);
+	glUniform1i(u.pointLightCount, count);
+	if( count > 0 )
 	{
-		glUniform3fv(mPointLightPosition, pointCount, pointPositions[0].data());
-		glUniform3fv(mPointLightColor, pointCount, pointColors[0].data());
+		glUniform3fv(u.pointLightPosition, count, positions[0].data());
+		glUniform3fv(u.pointLightColor, count, colors[0].data());
 	}
+	if( u.nightWeight >= 0 ) glUniform1f(u.nightWeight, mConfig.features.dayNightCycle ? DayNightClock::night_weight(mClock.hour()) : 0.f);
 	glUseProgram(0);
-	OGL_CHECKPOINT_ALWAYS();
 }
 
-void BasicRenderer::set_material_( GpuMeshPart const& aPart ) const
+void BasicRenderer::update( float aSeconds, bool aPaused )
 {
-	auto const& material = aPart.material;
-	glUniform3f(mMaterialAmbient, material.ambient.x, material.ambient.y, material.ambient.z);
-	glUniform3f(mMaterialDiffuse, material.diffuse.x, material.diffuse.y, material.diffuse.z);
-	glUniform3f(mMaterialSpecular, material.specular.x, material.specular.y, material.specular.z);
-	glUniform1f(mMaterialShininess, material.shininess);
-	glUniform1i(mHasTexture, aPart.texture && aPart.texture->loaded() ? GL_TRUE : GL_FALSE);
-	if( aPart.texture ) aPart.texture->bind(0);
+    if( !std::isfinite(aSeconds) || aSeconds<0.f ) throw Error("Frame delta must be finite and non-negative");
+    if( !aPaused ) mWaveTime=std::fmod(mWaveTime+aSeconds,120.f);
+    if( mWaterProgram )
+    {
+        glUseProgram(mWaterProgram->programId());
+        glUniform1f(mWaveTimeLocation,mWaveTime);
+        glUseProgram(0);
+    }
+    if( !mConfig.features.dayNightCycle || aPaused ) return;
+	mClock.advance(aSeconds, false);
+
+	//Update only the sun and blending coefficients on a per-frame basis; static materials, ambient light, and point lights do not need to be re-uploaded
+	Vec3f const direction = mClock.sun_direction(mConfig.scene.sunDirection);
+	Vec3f const color = mConfig.scene.sunColor * mClock.sunlight();
+	float const weight = DayNightClock::night_weight(mClock.hour());
+	auto upload = [&]( GLuint program, LightingUniforms const& u )
+	{
+		glUseProgram(program);
+		glUniform3f(u.sunDirection, direction.x, direction.y, direction.z);
+		glUniform3f(u.sunColor, color.x, color.y, color.z);
+		if( u.nightWeight >= 0 ) glUniform1f(u.nightWeight, weight);
+	};
+	upload(mProgram.programId(), mDefaultUniforms);
+    if( mReflectProgram ) upload(mReflectProgram->programId(), mReflectUniforms);
+    if( mCaptureProgram ) upload(mCaptureProgram->programId(),mCaptureUniforms);
+    if( mDynamicProgram ) upload(mDynamicProgram->programId(),mDynamicUniforms);
+    if( mWaterProgram ) upload(mWaterProgram->programId(),mWaterUniforms);
+	glUseProgram(0);
 }
 
-void BasicRenderer::draw_mesh_( GpuMesh const& aMesh, Mat44f const& aModel, Mat33f const& aNormal, Camera const& aCamera ) const
+void BasicRenderer::draw_mesh_( GpuMesh const& aMesh, Mat44f const& aModel, Mat33f const& aNormal,
+	Mat44f const& aViewProjection, Vec3f aCameraPosition, bool aCapture, bool aDynamic, bool aWater ) const
 {
-	Mat44f const worldToClip = aCamera.projection() * aCamera.world_to_camera() * aModel;
-	Mat44f const cameraToWorld = invert(aCamera.world_to_camera());
-	Vec4f const cameraOrigin = cameraToWorld * Vec4f{0.f, 0.f, 0.f, 1.f};
-	glUniformMatrix4fv(mWorldToClip, 1, GL_TRUE, worldToClip.data());
-	glUniformMatrix4fv(mWorld, 1, GL_TRUE, aModel.data());
-	glUniformMatrix3fv(mNormalMatrix, 1, GL_TRUE, aNormal.data());
-	glUniform3f(mCameraPosition, cameraOrigin.x, cameraOrigin.y, cameraOrigin.z);
+	Mat44f const worldToClip = aViewProjection * aModel;
 	for( auto const& part : aMesh.parts() )
 	{
-		set_material_(part);
+		//The reflection shader is selected only when both the feature switch and 'illum=8' are satisfied
+		bool const reflective = mReflectProgram && part.material.illum == 8;
+		bool const dynamic=aDynamic && mDynamicProgram && part.material.illum==8;
+        auto const* shader=&mProgram;
+        auto const* uniforms=&mDefaultUniforms;
+        if( reflective ) { shader=mReflectProgram.get(); uniforms=&mReflectUniforms; }
+        if( dynamic ) { shader=mDynamicProgram.get(); uniforms=&mDynamicUniforms; }
+        if( aCapture ) { shader=mCaptureProgram.get(); uniforms=&mCaptureUniforms; }
+        if( aWater && mWaterProgram ) { shader=mWaterProgram.get(); uniforms=&mWaterUniforms; }
+        GLuint const program=shader->programId();
+        auto const& u=*uniforms;
+		glUseProgram(program);
+		glUniformMatrix4fv(u.worldToClip, 1, GL_TRUE, worldToClip.data());
+		glUniformMatrix4fv(u.world, 1, GL_TRUE, aModel.data());
+		glUniformMatrix3fv(u.normalMatrix, 1, GL_TRUE, aNormal.data());
+		glUniform3f(u.cameraPosition, aCameraPosition.x, aCameraPosition.y, aCameraPosition.z);
+		auto const& material = part.material;
+		glUniform3f(u.materialAmbient, material.ambient.x, material.ambient.y, material.ambient.z);
+		glUniform3f(u.materialDiffuse, material.diffuse.x, material.diffuse.y, material.diffuse.z);
+		glUniform3f(u.materialSpecular, material.specular.x, material.specular.y, material.specular.z);
+		glUniform1f(u.materialShininess, material.shininess);
+		glUniform1i(u.hasTexture, part.texture && part.texture->loaded() ? GL_TRUE : GL_FALSE);
+		if( part.texture ) part.texture->bind(0);
 		aMesh.drawPart(part);
 	}
 }
 
+void BasicRenderer::draw_scene_( Mat44f const& view, Mat44f const& projection, Vec3f cameraPosition, bool capture ) const
+{
+    //Use unit model matrices for the base terrain, and instance transformations from the configuration for additional objects
+    Mat44f const vp=projection*view;
+    draw_mesh_(mBaseScene,make_identity<Mat44f>(),make_identity<Mat33f>(),vp,cameraPosition,capture,false,bool(mWaterProgram));
+    for( std::size_t i=0; i<mInstances.size(); ++i )
+    {
+        //The six-sided capture skips the first instance to avoid including it in the reflection map, other instances are rendered as usual
+        if( capture && i==0 ) continue;
+        auto const& instance=mInstances[i];
+        draw_mesh_(*mExtraObjects[instance.extraObjectIndex],instance.model,instance.normal,vp,cameraPosition,capture,!capture && i==0);
+    }
+    if( mHut ) draw_mesh_(*mHut,mHutModel,mHutNormal,vp,cameraPosition,capture);
+    if( mEnvironment && mConfig.features.skybox )
+        mEnvironment->draw_sky(view,projection,mConfig.features.dayNightCycle ? DayNightClock::night_weight(mClock.hour()) : 0.f);
+}
+
+void BasicRenderer::capture_environment_() const
+{
+    if( !mDynamicCubemap ) return;
+    GLint viewport[4]{}, oldDraw=0, oldRead=0;
+    glGetIntegerv(GL_VIEWPORT,viewport);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&oldDraw);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&oldRead);
+
+    //Unbind dynamic textures during the write phase
+	//Capture using only the original lighting and the static sky, eliminating read-write feedback
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_CUBE_MAP,0);
+    Vec3f const center=mConfig.scene.instances[0].position;
+    Mat44f const projection=make_perspective_projection(std::numbers::pi_v<float>*.5f,1.f,.02f,std::max(1.f,mConfig.camera.farDist));
+    glViewport(0,0,DynamicCubemap::resolution,DynamicCubemap::resolution);
+    std::array<float,4> const clear{.2f,.2f,.2f,1.f};
+    float const depth=1.f;
+    for( unsigned face=0; face<6; ++face )
+    {
+        mDynamicCubemap->attach_face(face);
+        glClearBufferfv(GL_COLOR,0,clear.data());
+        glClearBufferfv(GL_DEPTH,0,&depth);
+        draw_scene_(cubemap_view(center,face),projection,center,true);
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,GLuint(oldDraw));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(oldRead));
+    glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
+}
+
 void BasicRenderer::draw( Camera const& aCamera ) const
 {
-	glUseProgram(mProgram.programId());
-	//Use unit model matrices for the base terrain, and instance transformations from the configuration for additional objects
-	Mat44f const identity = make_identity<Mat44f>();
-	Mat33f const identityNormal = make_identity<Mat33f>();
-	draw_mesh_(mBaseScene, identity, identityNormal, aCamera);
-	for( auto const& instance : mInstances )
-		draw_mesh_(*mExtraObjects[instance.extraObjectIndex], instance.model, instance.normal, aCamera);
-	glUseProgram(0);
+    if( mEnvironment ) mEnvironment->bind();
+    capture_environment_();
+    if( mDynamicCubemap ) mDynamicCubemap->bind(3);
+    if( mEnvironment ) mEnvironment->bind();
+    Mat44f const view=aCamera.world_to_camera();
+    Vec4f const origin=invert(view)*Vec4f{0.f,0.f,0.f,1.f};
+    draw_scene_(view,aCamera.projection(),{origin.x,origin.y,origin.z},false);
+    glActiveTexture(GL_TEXTURE0);
+    glUseProgram(0);
 }

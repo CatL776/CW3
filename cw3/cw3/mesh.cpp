@@ -35,7 +35,8 @@ namespace
 			{aMaterial.ambient[0], aMaterial.ambient[1], aMaterial.ambient[2]},
 			{aMaterial.diffuse[0], aMaterial.diffuse[1], aMaterial.diffuse[2]},
 			{aMaterial.specular[0], aMaterial.specular[1], aMaterial.specular[2]},
-			aMaterial.shininess
+			aMaterial.shininess,
+			aMaterial.illum
 		};
 		for( auto const* channel : {&material.ambient, &material.diffuse, &material.specular} )
 			for( std::size_t axis = 0; axis < 3; ++axis )

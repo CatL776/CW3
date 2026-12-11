@@ -224,6 +224,7 @@ int main( int aArgc, char* aArgv[] ) try
 		last = now;
 		
 		update_from_input( istate, camera, dt );
+		renderer.update( dt, istate.animationPaused );
 		
 		//TODO: update state
 

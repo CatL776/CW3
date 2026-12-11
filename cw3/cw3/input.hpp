@@ -31,6 +31,7 @@ struct InputState
 	bool inputMap[unsigned(EInputAct::max)] = {};
 	bool wasMousing = false;
 	bool cameraActive = false;
+	bool animationPaused = false;
 };
 
 void update_from_input( InputState&, Camera&, float aDeltaTSec );

@@ -40,6 +40,13 @@ void update_from_input( InputState& aState, Camera& aCam, float aDeltaT )
 
 bool process_key( InputState& aState, int aKey, int aAct, GLFWwindow* aWindow )
 {
+	//The 'P' key toggles animation playback (pause/resume) independently, without affecting existing camera controls
+    if( GLFW_KEY_P == aKey && GLFW_PRESS == aAct )
+    {
+        aState.animationPaused = !aState.animationPaused;
+        return true;
+    }
+
 	// Space toggles camera
 	if( GLFW_KEY_SPACE == aKey && GLFW_PRESS == aAct )
 	{
